@@ -1,0 +1,211 @@
+---
+title: Using Open WebUI with Flama
+description: How to connect Open WebUI to a large language model served with Flama, through its OpenAI or Ollama connection
+authors:
+  - name: 'José Antonio Perdiguero López'
+    url: 'https://vortico.tech/team/japl/'
+  - name: 'Miguel A. Duran Olivencia'
+    url: 'https://vortico.tech/team/mado/'
+wip: false
+---
+
+# Using Open WebUI with Flama
+
+Flama serves a large language model (LLM) behind the protocols your tools already speak: OpenAI, Anthropic, and Ollama.
+That means the clients built for those APIs work with your own model by changing nothing but a base URL. In a
+[previous post](/blog/serving_llms_with_flama_cli/) we used that to run Claude CLI against a local model. This time we
+put a full chat application in front of it.
+
+[Open WebUI](https://github.com/open-webui/open-webui) is a self-hosted chat interface with user accounts, conversation
+history, document uploads, and tools. In this post, we serve a model with the Flama CLI, run Open WebUI next to it on the
+same machine, and connect the two, first through Open WebUI's OpenAI connection and then through its Ollama connection.
+Every step was verified with Open WebUI 0.14.0 and Flama 2.2.2.
+
+Before we dive into the details, we recommend you to have the following resources at hand:
+
+- Official Flama documentation: [Flama documentation](https://flama.dev/docs/)
+- Serve command: [flama serve docs](https://flama.dev/docs/flama-cli/serve/)
+- Open WebUI documentation: [Open WebUI docs](https://docs.openwebui.com/)
+- Flama GitHub repository: [Flama on GitHub](https://github.com/vortico/flama)
+
+## Table of contents
+
+- [Serving the model](#serving-the-model)
+- [Installing Open WebUI](#installing-open-webui)
+- [Connecting Open WebUI to Flama](#connecting-open-webui-to-flama)
+  - [The OpenAI connection](#the-openai-connection)
+  - [The Ollama connection](#the-ollama-connection)
+  - [Configuring connections from the admin panel](#configuring-connections-from-the-admin-panel)
+- [Tool calls](#tool-calls)
+- [Running Open WebUI in Docker](#running-open-webui-in-docker)
+- [Conclusions](#conclusions)
+- [References](#references)
+- [Support our work](#support-our-work)
+- [About the authors](#about-the-authors)
+
+## Serving the model
+
+First, fetch a model and package it as a `.flm` artifact with `flama get`, as described in the
+[getting models](/docs/generative-ai/getting-models/) page:
+
+```console
+flama get --source huggingface --family llm google/gemma-4-E2B-it
+```
+
+This produces a `google_gemma-4-E2B-it.flm` file. Now serve it with the dialects Open WebUI will use:
+
+```console
+flama serve --model file=google_gemma-4-E2B-it.flm,url=/,name=gemma,serving=native:openai:ollama
+```
+
+A few details matter here:
+
+- **url=/** mounts the model at the root, so the OpenAI-compatible endpoints live under `/openai/v1/` and the
+  Ollama-compatible ones under `/ollama/`.
+- **name=gemma** is the model name Open WebUI will show in its model picker.
+- **serving=native:openai:ollama** enables the dialects, separated by colons. The native dialect also gives you
+  Flama's own chat interface at `/chat/`.
+
+The server listens on **http://localhost:8000**. Leave it running and open a second terminal for Open WebUI.
+
+## Installing Open WebUI
+
+Open WebUI is a Python package, so it installs like any other. It needs Python 3.11 or 3.12; using a dedicated virtual
+environment keeps its dependencies apart from your projects:
+
+```console
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install open-webui
+```
+
+The first time it starts, Open WebUI downloads the small embedding model it uses for document search, so expect the first
+launch to take a minute.
+
+## Connecting Open WebUI to Flama
+
+Open WebUI talks to model servers through two kinds of connections, OpenAI-compatible and Ollama, and Flama can be
+either of them. The connections can be configured with environment variables when Open WebUI starts, or later from its
+admin panel.
+
+### The OpenAI connection
+
+Start Open WebUI with its OpenAI connection pointing at Flama:
+
+```console
+export OPENAI_API_BASE_URL=http://localhost:8000/openai/v1
+export OPENAI_API_KEY=local
+export ENABLE_OLLAMA_API=False
+open-webui serve --port 8080
+```
+
+The variables are:
+
+- **OPENAI_API_BASE_URL**: the OpenAI-compatible base URL of the Flama server, including the `/v1` suffix.
+- **OPENAI_API_KEY**: Open WebUI requires a value; any placeholder works against a local server.
+- **ENABLE_OLLAMA_API**: turns off Open WebUI's default Ollama connection, so the model list only shows what Flama
+  serves.
+
+Open **http://localhost:8080**, create the admin account, and pick `gemma` in the model selector. That's it: you are
+chatting with your own model, and the replies stream into the conversation as they are generated.
+
+### The Ollama connection
+
+If you prefer Open WebUI's Ollama connection, point it at the Ollama-compatible prefix instead:
+
+```console
+export OLLAMA_BASE_URL=http://localhost:8000/ollama
+export ENABLE_OPENAI_API=False
+open-webui serve --port 8080
+```
+
+The model appears in the picker under the same name, and chat and streaming work the same way.
+
+Open WebUI lists models by name, so enable one connection per model: the same model reached through both connections
+shows up only once. The OpenAI connection is the one to choose when you want tool calls.
+
+### Configuring connections from the admin panel
+
+Open WebUI saves its configuration on the first start, so to change a connection afterwards use the admin panel rather
+than the environment variables: in **Admin Panel → Settings → Connections**, add an OpenAI API connection with the base
+URL `http://localhost:8000/openai/v1` and any API key, or set the Ollama API URL to `http://localhost:8000/ollama`.
+
+## Tool calls
+
+Tool definitions sent through the OpenAI connection reach the model, and the reply comes back as structured `tool_calls`
+rather than as text. For instance, a request with a `get_weather` tool and the question "What's the weather in Madrid?"
+returns:
+
+```json
+{
+  "tool_calls": [
+    {
+      "type": "function",
+      "function": {"name": "get_weather", "arguments": "{\"city\": \"Madrid\"}"}
+    }
+  ]
+}
+```
+
+To give the model tools that live in your own application, expose them with
+[MCP](/blog/building_an_mcp_server_with_flama/) from the same Flama app that serves the model.
+
+## Running Open WebUI in Docker
+
+If you already run Open WebUI in Docker, the same connections work with two changes. Start Flama listening on all
+interfaces, so the container can reach it:
+
+```console
+flama serve \
+  --model file=google_gemma-4-E2B-it.flm,url=/,name=gemma,serving=native:openai:ollama \
+  --server-host 0.0.0.0
+```
+
+Then use `host.docker.internal` instead of `localhost` in the connection URL:
+
+```console
+docker run -d --name open-webui -p 3000:8080 \
+  --add-host=host.docker.internal:host-gateway \
+  -v open-webui:/app/backend/data \
+  -e OPENAI_API_BASE_URL=http://host.docker.internal:8000/openai/v1 \
+  -e OPENAI_API_KEY=local \
+  -e ENABLE_OLLAMA_API=False \
+  ghcr.io/open-webui/open-webui:main
+```
+
+The `--add-host` flag makes `host.docker.internal` resolve on Linux; Docker Desktop on macOS and Windows provides it
+already. Open WebUI is then available at **http://localhost:3000**.
+
+## Conclusions
+
+Putting a chat application in front of your own model takes two commands: `flama serve` for the model and
+`open-webui serve` for the interface. Because Flama speaks the OpenAI and Ollama protocols, Open WebUI needs no plugin or
+adapter, only a base URL:
+
+1. **OpenAI connection**: `http://localhost:8000/openai/v1`, with chat, streaming, and tool calls.
+2. **Ollama connection**: `http://localhost:8000/ollama`, with chat and streaming.
+
+The model stays on your machine, behind the same Flama application that can also host your REST endpoints, your
+predictive models, and your MCP tools.
+
+## References
+
+- [Flama documentation](https://flama.dev/docs/)
+- [Serving LLMs with the Flama CLI](https://flama.dev/blog/serving_llms_with_flama_cli/)
+- [Open WebUI on GitHub](https://github.com/open-webui/open-webui)
+- [Open WebUI documentation](https://docs.openwebui.com/)
+- [Flama GitHub repository](https://github.com/vortico/flama)
+
+## Support our work
+
+If you find Flama useful for building robust Machine Learning and Generative AI APIs, we'd be thrilled if you showed
+your support by giving us a ⭐ on [GitHub](https://github.com/vortico/flama). Your stars are the best fuel for our
+development efforts!
+
+You can also stay updated with the latest news and development threads by following us on
+[𝕏](https://x.com/VorticoTech).
+
+## About the authors
+
+- [Vortico](https://vortico.tech/): We specialize in software development, helping businesses enhance and expand their
+  AI and technology capabilities.
