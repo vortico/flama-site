@@ -192,8 +192,8 @@ You can serve multiple models in a single application:
 
 ```console
 flama serve \
-  --model file=gemma.flm,url=/gemma,name=gemma,serving=native+openai \
-  --model file=qwen.flm,url=/qwen,name=qwen,serving=native+anthropic
+  --model file=gemma.flm,url=/gemma,name=gemma,serving=native:openai \
+  --model file=qwen.flm,url=/qwen,name=qwen,serving=native:anthropic
 ```
 
 And you can configure the server with the usual options:
@@ -242,7 +242,7 @@ model.
 First, make sure your model is serving with the Anthropic dialect enabled:
 
 ```console
-flama serve --model file=mlx-community_gemma-4-E2B-it-qat-4bit.flm,url=/,name=gemma,serving=native+anthropic
+flama serve --model file=mlx-community_gemma-4-E2B-it-qat-4bit.flm,url=/,name=gemma,serving=native:anthropic
 ```
 
 Then, configure Claude CLI to use your local Flama endpoint by adding the following to your

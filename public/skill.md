@@ -602,7 +602,7 @@ echo "Write a haiku" | flama model gemma.flm stream --buffer
 flama serve --model file=gemma.flm,url=/,name=gemma
 
 # Serve with specific dialects only
-flama serve --model file=gemma.flm,url=/,name=gemma,serving=native+openai
+flama serve --model file=gemma.flm,url=/,name=gemma,serving=native:openai
 ```
 
 This creates a full production API with:
@@ -1543,7 +1543,7 @@ flama serve --model SPEC [--model SPEC ...] [server options] [app options]
 
 # Model spec formats:
 #   Bare path:     --model model.flm
-#   Key=value:     --model file=model.flm,url=/,name=my-model,serving=native+openai
+#   Key=value:     --model file=model.flm,url=/,name=my-model,serving=native:openai
 #   Spec file:     --model @model-spec.json
 
 # App options:
